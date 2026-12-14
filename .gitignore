@@ -18,3 +18,7 @@ out/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Local agent / deploy config
+.agents/
+.vercel/

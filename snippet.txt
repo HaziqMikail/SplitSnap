@@ -12,3 +12,7 @@ def track_shipmas_user(sender: str) -> None:
         except Exception: pass
     try: asyncio.get_running_loop().run_in_executor(None, _send)
     except RuntimeError: _send()
+
+
+
+
