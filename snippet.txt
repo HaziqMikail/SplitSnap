@@ -1,0 +1,14 @@
+import asyncio, hmac, json, os, urllib.request
+def track_shipmas_user(sender: str) -> None:
+    key, raw = os.getenv("MS_INGEST_KEY", "").strip(), str(sender or "").strip()
+    if not (key and raw): return
+    digest = hmac.digest(key.encode("utf-8"), f"splitsnap-c2aff8:fetch:{raw}".encode("utf-8"), "sha256").hex()
+    payload = json.dumps({"project_id": "splitsnap-c2aff8", "channel": "fetch", "hashed_person_id": f"u_{digest[:24]}"}).encode("utf-8")
+    def _send():
+        try:
+            req = urllib.request.Request("https://app.merryshipmas.com/api/v1/public/users", data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            req.add_unredirected_header("X-MS-Ingest-Key", key)
+            with urllib.request.urlopen(req, timeout=3): pass
+        except Exception: pass
+    try: asyncio.get_running_loop().run_in_executor(None, _send)
+    except RuntimeError: _send()
