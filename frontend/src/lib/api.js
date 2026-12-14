@@ -1,7 +1,6 @@
 /**
- * Backend-ready API client for SplitSnap.
- * Calls FastAPI endpoints (/api/...) when available and falls back cleanly
- * to local session state while backend routes are still being built.
+ * Backend API client for SplitSnap.
+ * Calls FastAPI endpoints (/api/...) backed by Upstash Redis.
  */
 
 export const SAMPLE_RECEIPT = {
@@ -20,69 +19,65 @@ export const SAMPLE_RECEIPT = {
 };
 
 export async function scanReceipt(file) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
   try {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch('/api/scan', { method: 'POST', body: form });
-    if (res.ok) {
-      return await res.json();
+    const res = await fetch('/api/scan', {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.detail || 'Could not read receipt. Please enter items manually.' };
     }
-  } catch (_) {
-    // Fallback to sample data until POST /api/scan is implemented
+    return { ok: true, data };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      return { ok: false, error: 'Scan timed out after 30s. Please enter items manually.' };
+    }
+    return { ok: false, error: 'Could not reach scanner. Please enter items manually.' };
+  } finally {
+    clearTimeout(timeout);
   }
-  await new Promise((r) => setTimeout(r, 900));
-  return { ...SAMPLE_RECEIPT, items: SAMPLE_RECEIPT.items.map((it) => ({ ...it })) };
 }
 
 export async function createSplit(payload) {
-  try {
-    const res = await fetch('/api/splits', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (_) {}
-  const id = Math.random().toString(36).slice(2, 10);
-  return { id, ...payload };
+  const res = await fetch('/api/splits', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to create split');
+  }
+  return res.json();
 }
 
 export async function getSplit(splitId) {
-  try {
-    const res = await fetch(`/api/splits/${encodeURIComponent(splitId)}`);
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (_) {}
-  return null;
+  const res = await fetch(`/api/splits/${encodeURIComponent(splitId)}`);
+  if (!res.ok) return null;
+  return res.json();
 }
 
 export async function joinSplit(splitId, name) {
-  try {
-    const res = await fetch(`/api/splits/${encodeURIComponent(splitId)}/join`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (_) {}
-  return { id: `p_${Date.now()}`, name };
+  const res = await fetch(`/api/splits/${encodeURIComponent(splitId)}/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) return null;
+  return res.json();
 }
 
 export async function toggleClaimOnServer(splitId, participantId, itemId, claimed) {
-  try {
-    const res = await fetch(`/api/splits/${encodeURIComponent(splitId)}/claim`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ participant_id: participantId, item_id: itemId, claimed }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (_) {}
-  return null;
+  const res = await fetch(`/api/splits/${encodeURIComponent(splitId)}/claim`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ participant_id: participantId, item_id: itemId, claimed }),
+  });
+  if (!res.ok) return null;
+  return res.json();
 }

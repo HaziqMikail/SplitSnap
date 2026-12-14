@@ -8,6 +8,7 @@ import ShareView from './components/ShareView';
 import {
   createSplit,
   getSplit,
+  joinSplit,
   SAMPLE_RECEIPT,
   scanReceipt,
   toggleClaimOnServer,
@@ -23,6 +24,8 @@ function getSavedName() {
 export default function App() {
   const [view, setView] = useState('home');
   const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [linkError, setLinkError] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
 
   // Draft receipt state (Screen 2: Review)
@@ -36,22 +39,39 @@ export default function App() {
   const [split, setSplit] = useState(null);
   const [activeParticipantId, setActiveParticipantId] = useState('me');
 
-  // If opened via shared link (?split=ID), fetch split from backend
+  // If opened via shared link (?split=ID), fetch split and join or restore identity
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const splitId = params.get('split');
     if (!splitId) return;
 
-    getSplit(splitId).then((loaded) => {
-      if (loaded) {
-        setSplit(loaded);
-        const savedPid = localStorage.getItem(`splitsnap_pid_${splitId}`);
-        if (savedPid && loaded.participants.some((p) => p.id === savedPid)) {
-          setActiveParticipantId(savedPid);
-        }
-        setView('claim');
+    (async () => {
+      const loaded = await getSplit(splitId);
+      if (!loaded) {
+        setLinkError('This split link is invalid or has expired.');
+        return;
       }
-    });
+
+      const savedPid = localStorage.getItem(`splitsnap_pid_${splitId}`);
+      if (savedPid && loaded.participants.some((p) => p.id === savedPid)) {
+        setSplit(loaded);
+        setActiveParticipantId(savedPid);
+        setView('claim');
+        return;
+      }
+
+      // Auto-join with saved name (user can edit it right away on ClaimView)
+      const joined = await joinSplit(splitId, getSavedName());
+      if (joined) {
+        localStorage.setItem(`splitsnap_pid_${splitId}`, joined.participant.id);
+        setSplit(joined.split);
+        setActiveParticipantId(joined.participant.id);
+      } else {
+        setSplit(loaded);
+        setActiveParticipantId(loaded.participants[0]?.id || 'me');
+      }
+      setView('claim');
+    })();
   }, []);
 
   const navigate = (nextView) => {
@@ -69,19 +89,30 @@ export default function App() {
     reader.onload = (e) => setPreviewUrl(String(e.target?.result || ''));
     reader.readAsDataURL(file);
 
+    setScanError('');
     setScanning(true);
     navigate('review');
 
-    const scanned = await scanReceipt(file);
-    setCurrency(scanned.currency || 'RM');
-    setItems(scanned.items || []);
-    setServiceChargeSen(scanned.service_charge_sen || 0);
-    setTaxSen(scanned.tax_sen || 0);
-    setTotalSen(scanned.total_sen || 0);
+    const result = await scanReceipt(file);
+    if (result.ok) {
+      const scanned = result.data;
+      setCurrency(scanned.currency || 'RM');
+      setItems(scanned.items || []);
+      setServiceChargeSen(scanned.service_charge_sen || 0);
+      setTaxSen(scanned.tax_sen || 0);
+      setTotalSen(scanned.total_sen || 0);
+    } else {
+      setScanError(result.error);
+      if (items.length === 0) {
+        setItems([{ id: `item_${Date.now()}`, name: 'Item 1', price_sen: 0, claimed_by: [] }]);
+      }
+    }
     setScanning(false);
   };
 
   const handleManual = () => {
+    setScanError('');
+    setLinkError('');
     setPreviewUrl('');
     setCurrency('RM');
     setItems([{ id: `item_${Date.now()}`, name: 'Item 1', price_sen: 0, claimed_by: [] }]);
@@ -93,6 +124,8 @@ export default function App() {
   };
 
   const handleSample = () => {
+    setScanError('');
+    setLinkError('');
     setPreviewUrl('');
     setCurrency(SAMPLE_RECEIPT.currency);
     setItems(SAMPLE_RECEIPT.items.map((it) => ({ ...it, claimed_by: [] })));
@@ -120,14 +153,16 @@ export default function App() {
     };
 
     const created = await createSplit(payload);
+    localStorage.setItem(`splitsnap_pid_${created.id}`, created.participants[0].id);
+    window.history.replaceState({}, '', `/?split=${created.id}`);
     setSplit(created);
-    setActiveParticipantId(created.participants[0]?.id || 'me');
+    setActiveParticipantId(created.participants[0].id);
     navigate('share');
   };
 
   const handleNameChange = (newName) => {
     if (!split) return;
-    if (activeParticipantId === 'me' && newName.trim()) {
+    if (newName.trim()) {
       localStorage.setItem(NAME_STORAGE_KEY, newName.trim());
     }
     setSplit({
@@ -138,13 +173,20 @@ export default function App() {
     });
   };
 
-  const handleAddParticipant = () => {
+  const handleAddParticipant = async () => {
     if (!split) return;
-    const newId = `p_${Date.now()}`;
     const nextNum = split.participants.length + 1;
+    const friendName = `Friend ${nextNum}`;
+    const joined = await joinSplit(split.id, friendName);
+    if (joined) {
+      setSplit(joined.split);
+      setActiveParticipantId(joined.participant.id);
+      return;
+    }
+    const newId = `p_${Date.now()}`;
     setSplit({
       ...split,
-      participants: [...split.participants, { id: newId, name: `Friend ${nextNum}` }],
+      participants: [...split.participants, { id: newId, name: friendName }],
     });
     setActiveParticipantId(newId);
   };
@@ -157,7 +199,6 @@ export default function App() {
     const currentlyClaimed = (target.claimed_by || []).includes(activeParticipantId);
     const nextClaimed = !currentlyClaimed;
 
-    // Optimistic UI update
     const updatedItems = split.items.map((it) => {
       if (it.id !== itemId) return it;
       const list = it.claimed_by || [];
@@ -170,7 +211,6 @@ export default function App() {
     });
     setSplit({ ...split, items: updatedItems });
 
-    // Sync with backend when available
     const serverSplit = await toggleClaimOnServer(split.id, activeParticipantId, itemId, nextClaimed);
     if (serverSplit) {
       setSplit(serverSplit);
@@ -181,6 +221,8 @@ export default function App() {
     setSplit(null);
     setItems([]);
     setPreviewUrl('');
+    setScanError('');
+    setLinkError('');
     setServiceChargeSen(0);
     setTaxSen(0);
     setTotalSen(0);
@@ -194,6 +236,20 @@ export default function App() {
     <div className="min-h-screen max-w-[390px] mx-auto bg-light-surface flex flex-col relative">
       <Header showBack={view !== 'home'} onBack={goBack} onHome={() => navigate('home')} />
 
+      {linkError && view === 'home' && (
+        <div className="px-page-margin mb-gutter-sm">
+          <div
+            role="alert"
+            className="w-full rounded-lg bg-light-warning-container border border-warm-orange/40 p-gutter-md flex items-center gap-gutter-sm text-light-on-warning-container"
+          >
+            <span className="material-symbols-outlined text-[20px] text-warm-orange shrink-0" aria-hidden="true">
+              warning
+            </span>
+            <span className="font-label text-label-md flex-1">{linkError}</span>
+          </div>
+        </div>
+      )}
+
       {view === 'home' && (
         <HomeView
           onFileSelected={handleFileSelected}
@@ -205,6 +261,7 @@ export default function App() {
       {view === 'review' && (
         <ReviewView
           scanning={scanning}
+          scanError={scanError}
           previewUrl={previewUrl}
           currency={currency}
           items={items}

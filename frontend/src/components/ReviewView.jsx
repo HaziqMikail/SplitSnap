@@ -3,6 +3,7 @@ import { fmtMoney, toSen } from '../lib/splitMath';
 
 export default function ReviewView({
   scanning,
+  scanError,
   previewUrl,
   currency,
   items,
@@ -123,6 +124,18 @@ export default function ReviewView({
                 {items.length} {items.length === 1 ? 'item' : 'items'}
               </span>
             </div>
+
+            {scanError && (
+              <div
+                role="alert"
+                className="w-full rounded-lg bg-light-error-container border border-light-error/30 p-gutter-lg flex items-center gap-gutter-md text-light-on-error-container"
+              >
+                <span className="material-symbols-outlined text-[22px] text-light-error shrink-0" aria-hidden="true">
+                  error
+                </span>
+                <span className="font-label text-label-md flex-1">{scanError}</span>
+              </div>
+            )}
 
             {mismatch && (
               <div
