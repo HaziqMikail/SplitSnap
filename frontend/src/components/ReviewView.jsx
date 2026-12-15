@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import jsQR from 'jsqr';
+import { extractPayeeName, isValidEmvcoQr } from '../lib/emvcoQr';
 import { fmtMoney, toSen } from '../lib/splitMath';
 
 export default function ReviewView({
@@ -10,14 +12,62 @@ export default function ReviewView({
   serviceChargeSen,
   taxSen,
   totalSen,
+  paymentQrRaw,
+  payeeName,
+  paymentLink,
   onSetScanning,
   onChangeCurrency,
   onChangeItems,
   onChangeCharges,
+  onChangePayment,
   onCreateSplit,
 }) {
   const [editingId, setEditingId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [qrError, setQrError] = useState('');
+  const qrInputRef = useRef(null);
+
+  const handleQrFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setQrError('');
+
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const maxDim = 1000;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const decoded = jsQR(imageData.data, imageData.width, imageData.height);
+        if (!decoded?.data) {
+          setQrError('Could not detect a QR code in that image. Try cropping closer to the QR.');
+          return;
+        }
+        if (!isValidEmvcoQr(decoded.data)) {
+          setQrError('That QR is not a valid EMVCo / DuitNow QR. You can paste a PayPal.me link instead.');
+          return;
+        }
+        onChangePayment({
+          payment_qr_raw: decoded.data,
+          payee_name: extractPayeeName(decoded.data),
+        });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setQrError('Could not load that image.');
+    };
+    img.src = url;
+  };
 
   const itemsSumSen = items.reduce((sum, it) => sum + it.price_sen, 0);
   const computedTotalSen = itemsSumSen + serviceChargeSen + taxSen;
@@ -327,6 +377,93 @@ export default function ReviewView({
                   />
                 </div>
               </div>
+            </article>
+
+            {/* Optional Payment QR / PayPal.me Card */}
+            <article className="w-full bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant shadow-[0_2px_12px_-2px_rgba(15,23,42,0.06)] flex flex-col gap-gutter-md">
+              <div className="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <h2 className="font-title text-title-md text-light-on-surface">
+                    Receive payment <span className="font-body text-body-md text-light-on-surface-variant">(optional)</span>
+                  </h2>
+                  <p className="font-body text-label-sm text-light-on-surface-variant mt-gutter-xs">
+                    Give each friend a QR pre-filled with their exact share.
+                  </p>
+                </div>
+              </div>
+
+              <input
+                ref={qrInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleQrFile}
+              />
+
+              {paymentQrRaw ? (
+                <div className="rounded-md bg-light-primary-container/50 border border-fresh-green/30 p-gutter-md flex items-center justify-between gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-sm min-w-0">
+                    <span
+                      className="material-symbols-outlined text-[20px] text-fresh-green shrink-0"
+                      style={{ fontVariationSettings: "'FILL' 1" }}
+                      aria-hidden="true"
+                    >
+                      qr_code_2
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-label text-label-md text-light-on-primary-container truncate">
+                        DuitNow QR ready
+                      </p>
+                      {payeeName && (
+                        <p className="font-body text-label-sm text-light-on-primary-container/80 truncate">
+                          Pay to: {payeeName}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onChangePayment({ payment_qr_raw: '', payee_name: '' })}
+                    className="px-gutter-sm py-gutter-xs rounded-full text-label-sm font-label text-light-error hover:bg-light-error-container shrink-0"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => qrInputRef.current?.click()}
+                  className="w-full min-h-[48px] px-gutter-lg rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md inline-flex items-center justify-center gap-gutter-sm hover:bg-light-surface-container active:scale-[0.99] transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[20px] text-fresh-green" aria-hidden="true">
+                    qr_code_scanner
+                  </span>
+                  <span>Upload DuitNow QR (Malaysia)</span>
+                </button>
+              )}
+
+              {qrError && (
+                <p role="alert" className="font-body text-label-sm text-light-error">
+                  {qrError}
+                </p>
+              )}
+
+              <label className="w-full flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Or PayPal.me link (global fallback)
+                </span>
+                <input
+                  type="text"
+                  placeholder="paypal.me/yourname"
+                  value={paymentLink}
+                  onChange={(e) => onChangePayment({ payment_link: e.target.value })}
+                  className="min-h-[44px] w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-gutter-md text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:border-fresh-green focus:ring-2 focus:ring-fresh-green/20 focus:outline-none"
+                />
+              </label>
+
+              <p className="font-body text-label-sm text-light-on-surface-variant">
+                Only people with this split link can see your payment details. Expires in 24h.
+              </p>
             </article>
           </section>
 

@@ -33,6 +33,9 @@ class CreateSplitIn(BaseModel):
     tax_sen: int = Field(default=0, ge=0)
     total_sen: int = Field(default=0, ge=0)
     participants: list[ParticipantIn] = Field(default_factory=list)
+    payment_qr_raw: str = ""
+    payee_name: str = ""
+    payment_link: str = ""
 
 
 class JoinSplitIn(BaseModel):
@@ -94,6 +97,9 @@ async def create_split(body: CreateSplitIn) -> dict[str, Any]:
         "tax_sen": body.tax_sen,
         "total_sen": body.total_sen,
         "participants": participants,
+        "payment_qr_raw": body.payment_qr_raw.strip(),
+        "payee_name": body.payee_name.strip(),
+        "payment_link": body.payment_link.strip(),
     }
     await save_split(split)
     return split

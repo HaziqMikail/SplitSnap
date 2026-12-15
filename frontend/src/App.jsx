@@ -34,6 +34,9 @@ export default function App() {
   const [serviceChargeSen, setServiceChargeSen] = useState(0);
   const [taxSen, setTaxSen] = useState(0);
   const [totalSen, setTotalSen] = useState(0);
+  const [paymentQrRaw, setPaymentQrRaw] = useState('');
+  const [payeeName, setPayeeName] = useState('');
+  const [paymentLink, setPaymentLink] = useState('');
 
   // Active split state (Screens 3, 4, 5)
   const [split, setSplit] = useState(null);
@@ -150,6 +153,9 @@ export default function App() {
       tax_sen: taxSen,
       total_sen: totalSen,
       participants: [{ id: 'me', name: myName }],
+      payment_qr_raw: paymentQrRaw,
+      payee_name: payeeName,
+      payment_link: paymentLink,
     };
 
     const created = await createSplit(payload);
@@ -226,6 +232,9 @@ export default function App() {
     setServiceChargeSen(0);
     setTaxSen(0);
     setTotalSen(0);
+    setPaymentQrRaw('');
+    setPayeeName('');
+    setPaymentLink('');
     window.history.replaceState({}, '', '/');
     navigate('home');
   };
@@ -268,6 +277,9 @@ export default function App() {
           serviceChargeSen={serviceChargeSen}
           taxSen={taxSen}
           totalSen={totalSen}
+          paymentQrRaw={paymentQrRaw}
+          payeeName={payeeName}
+          paymentLink={paymentLink}
           onSetScanning={setScanning}
           onChangeCurrency={setCurrency}
           onChangeItems={setItems}
@@ -275,6 +287,11 @@ export default function App() {
             if (patch.service_charge_sen !== undefined) setServiceChargeSen(patch.service_charge_sen);
             if (patch.tax_sen !== undefined) setTaxSen(patch.tax_sen);
             if (patch.total_sen !== undefined) setTotalSen(patch.total_sen);
+          }}
+          onChangePayment={(patch) => {
+            if (patch.payment_qr_raw !== undefined) setPaymentQrRaw(patch.payment_qr_raw);
+            if (patch.payee_name !== undefined) setPayeeName(patch.payee_name);
+            if (patch.payment_link !== undefined) setPaymentLink(patch.payment_link);
           }}
           onCreateSplit={handleCreateSplit}
         />
