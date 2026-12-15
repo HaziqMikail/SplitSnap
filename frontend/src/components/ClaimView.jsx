@@ -158,7 +158,7 @@ export default function ClaimView({
       </section>
 
       {/* Sticky Bottom Bar */}
-      <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-light-surface-container-lowest border-t border-light-outline-variant px-page-margin py-gutter-lg shadow-[0_-4px_16px_-4px_rgba(15,23,42,0.08)] flex flex-col gap-gutter-md z-20">
+      <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md md:max-w-xl lg:max-w-2xl bg-light-surface-container-lowest border-t border-light-outline-variant px-page-margin py-gutter-lg shadow-[0_-4px_16px_-4px_rgba(15,23,42,0.08)] flex flex-col gap-gutter-md z-20">
         <div className="flex items-baseline justify-between">
           <span className="font-body text-body-md text-light-on-surface-variant">Your total so far</span>
           <span className="font-headline text-headline-md text-light-on-surface tabular-nums">

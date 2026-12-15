@@ -3,7 +3,7 @@ import ClaimView from './components/ClaimView';
 import Header from './components/Header';
 import HomeView from './components/HomeView';
 import ResultsView from './components/ResultsView';
-import ReviewView from './components/ReviewView';
+import ReviewView, { computeChargeSen } from './components/ReviewView';
 import ShareView from './components/ShareView';
 import {
   createSplit,
@@ -21,6 +21,13 @@ function getSavedName() {
   return localStorage.getItem(NAME_STORAGE_KEY) || 'Aisha';
 }
 
+function defaultCharges(serviceSen = 0, taxSen = 0) {
+  return [
+    { id: 'svc', label: 'Service charge', mode: serviceSen > 0 ? 'amount' : 'percent', percent: 10, amount_sen: serviceSen },
+    { id: 'sst', label: 'Tax (SST)', mode: taxSen > 0 ? 'amount' : 'percent', percent: 6, amount_sen: taxSen },
+  ];
+}
+
 export default function App() {
   const [view, setView] = useState('home');
   const [scanning, setScanning] = useState(false);
@@ -31,8 +38,7 @@ export default function App() {
   // Draft receipt state (Screen 2: Review)
   const [currency, setCurrency] = useState('RM');
   const [items, setItems] = useState([]);
-  const [serviceChargeSen, setServiceChargeSen] = useState(0);
-  const [taxSen, setTaxSen] = useState(0);
+  const [charges, setCharges] = useState(() => defaultCharges(0, 0));
   const [totalSen, setTotalSen] = useState(0);
   const [paymentQrRaw, setPaymentQrRaw] = useState('');
   const [payeeName, setPayeeName] = useState('');
@@ -63,7 +69,6 @@ export default function App() {
         return;
       }
 
-      // Auto-join with saved name (user can edit it right away on ClaimView)
       const joined = await joinSplit(splitId, getSavedName());
       if (joined) {
         localStorage.setItem(`splitsnap_pid_${splitId}`, joined.participant.id);
@@ -101,8 +106,7 @@ export default function App() {
       const scanned = result.data;
       setCurrency(scanned.currency || 'RM');
       setItems(scanned.items || []);
-      setServiceChargeSen(scanned.service_charge_sen || 0);
-      setTaxSen(scanned.tax_sen || 0);
+      setCharges(defaultCharges(scanned.service_charge_sen || 0, scanned.tax_sen || 0));
       setTotalSen(scanned.total_sen || 0);
     } else {
       setScanError(result.error);
@@ -119,8 +123,7 @@ export default function App() {
     setPreviewUrl('');
     setCurrency('RM');
     setItems([{ id: `item_${Date.now()}`, name: 'Item 1', price_sen: 0, claimed_by: [] }]);
-    setServiceChargeSen(0);
-    setTaxSen(0);
+    setCharges(defaultCharges(0, 0));
     setTotalSen(0);
     setScanning(false);
     navigate('review');
@@ -132,8 +135,7 @@ export default function App() {
     setPreviewUrl('');
     setCurrency(SAMPLE_RECEIPT.currency);
     setItems(SAMPLE_RECEIPT.items.map((it) => ({ ...it, claimed_by: [] })));
-    setServiceChargeSen(SAMPLE_RECEIPT.service_charge_sen);
-    setTaxSen(SAMPLE_RECEIPT.tax_sen);
+    setCharges(defaultCharges(SAMPLE_RECEIPT.service_charge_sen, SAMPLE_RECEIPT.tax_sen));
     setTotalSen(SAMPLE_RECEIPT.total_sen);
     setScanning(false);
     navigate('review');
@@ -141,6 +143,21 @@ export default function App() {
 
   const handleCreateSplit = async () => {
     const myName = getSavedName();
+    const itemsSumSen = items.reduce((sum, it) => sum + it.price_sen, 0);
+
+    let serviceChargeSen = 0;
+    let taxSen = 0;
+    charges.forEach((c) => {
+      const sen = computeChargeSen(c, itemsSumSen);
+      if (/service/i.test(c.label)) {
+        serviceChargeSen += sen;
+      } else {
+        taxSen += sen;
+      }
+    });
+
+    const effectiveTotalSen = totalSen > 0 ? totalSen : itemsSumSen + serviceChargeSen + taxSen;
+
     const payload = {
       currency,
       items: items.map((it) => ({
@@ -151,7 +168,7 @@ export default function App() {
       })),
       service_charge_sen: serviceChargeSen,
       tax_sen: taxSen,
-      total_sen: totalSen,
+      total_sen: effectiveTotalSen,
       participants: [{ id: 'me', name: myName }],
       payment_qr_raw: paymentQrRaw,
       payee_name: payeeName,
@@ -229,8 +246,7 @@ export default function App() {
     setPreviewUrl('');
     setScanError('');
     setLinkError('');
-    setServiceChargeSen(0);
-    setTaxSen(0);
+    setCharges(defaultCharges(0, 0));
     setTotalSen(0);
     setPaymentQrRaw('');
     setPayeeName('');
@@ -242,7 +258,7 @@ export default function App() {
   const shareUrl = split ? `${window.location.origin}/?split=${split.id}` : window.location.origin;
 
   return (
-    <div className="min-h-screen max-w-[390px] mx-auto bg-light-surface flex flex-col relative">
+    <div className="min-h-screen w-full max-w-md md:max-w-xl lg:max-w-2xl mx-auto bg-light-surface md:my-6 md:min-h-[calc(100vh-3rem)] md:rounded-2xl md:border md:border-light-outline-variant md:shadow-sm flex flex-col relative">
       <Header showBack={view !== 'home'} onBack={goBack} onHome={() => navigate('home')} />
 
       {linkError && view === 'home' && (
@@ -274,8 +290,7 @@ export default function App() {
           previewUrl={previewUrl}
           currency={currency}
           items={items}
-          serviceChargeSen={serviceChargeSen}
-          taxSen={taxSen}
+          charges={charges}
           totalSen={totalSen}
           paymentQrRaw={paymentQrRaw}
           payeeName={payeeName}
@@ -283,11 +298,8 @@ export default function App() {
           onSetScanning={setScanning}
           onChangeCurrency={setCurrency}
           onChangeItems={setItems}
-          onChangeCharges={(patch) => {
-            if (patch.service_charge_sen !== undefined) setServiceChargeSen(patch.service_charge_sen);
-            if (patch.tax_sen !== undefined) setTaxSen(patch.tax_sen);
-            if (patch.total_sen !== undefined) setTotalSen(patch.total_sen);
-          }}
+          onChangeChargesList={setCharges}
+          onChangeTotalSen={setTotalSen}
           onChangePayment={(patch) => {
             if (patch.payment_qr_raw !== undefined) setPaymentQrRaw(patch.payment_qr_raw);
             if (patch.payee_name !== undefined) setPayeeName(patch.payee_name);
