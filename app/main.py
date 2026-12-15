@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.scanner import ScannerError, scan_receipt_image
@@ -168,3 +171,15 @@ async def get_split_summary(split_id: str) -> dict[str, Any]:
         lines.append(f"(Unclaimed: {currency} {summary['unclaimed_sen'] / 100:.2f})")
 
     return {**summary, "text_summary": "\n".join(lines)}
+
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/")
+    def serve_frontend() -> FileResponse:
+        """Serve the built React app when running standalone or in Docker."""
+        return FileResponse(FRONTEND_DIST / "index.html")

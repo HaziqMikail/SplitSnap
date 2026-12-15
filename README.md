@@ -59,6 +59,16 @@ Built for **Merry Shipmas** (12–19 Dec 2026).
 
 ## Running Locally
 
+### Option A: Docker (easiest)
+
+```bash
+docker compose up --build
+```
+
+Open `http://localhost:8000` (serves both the React frontend and FastAPI backend).
+
+### Option B: Manual (Backend + Frontend)
+
 ### 1. Backend (FastAPI)
 
 ```bash
@@ -91,3 +101,5 @@ python -m pytest -v
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | On Vercel | Upstash Redis REST credentials for 24h split persistence (uses in-memory fallback locally when unset) |
 | `GEMINI_API_KEY` or `OPENAI_API_KEY` | For receipt OCR | Enables `POST /api/scan` receipt extraction |
 | `MS_INGEST_KEY` | Hackathon | Merry Shipmas user tracking key |
+
+

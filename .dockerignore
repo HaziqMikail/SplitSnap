@@ -1,0 +1,15 @@
+.git
+.gitignore
+.agents
+.vercel
+.venv
+venv
+__pycache__
+.pytest_cache
+.env
+.env.*
+frontend/node_modules
+frontend/dist
+tests
+plan.md
+snippet.txt
